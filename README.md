@@ -1,6 +1,6 @@
 # Homelab · NAS Ugreen DXP2800
 
-Servidor doméstico con Docker en un NAS Ugreen DXP2800. Lo uso para aprender administración de sistemas en un entorno real: contenedores, DNS, VPN y redes.
+Servidor doméstico con Docker en un NAS Ugreen DXP2800. Lo uso para aprender administración de sistemas en un entorno real: contenedores, DNS, VPN, redes y monitorización.
 
 ## Qué tengo funcionando
 
@@ -10,6 +10,7 @@ Servidor doméstico con Docker en un NAS Ugreen DXP2800. Lo uso para aprender ad
 | Panel "Red de casa" | Panel propio en Python (FastAPI + SQLite) para ver los dispositivos de la red y su actividad | 8088 | [`services/red-casa`](services/red-casa) |
 | [Tailscale](https://tailscale.com) | VPN WireGuard: *exit node* y *subnet router* para entrar a casa desde el móvil | — | [`services/tailscale`](services/tailscale) |
 | [n8n](https://n8n.io) | Alertas de la red al móvil y resumen diario | 5678 | [`services/n8n`](services/n8n) |
+| [Zabbix 7.0 LTS](https://www.zabbix.com) | Monitorización del NAS, sus contenedores y los servicios, con avisos al móvil | 8089 (web), 10051 (server) | — |
 
 Esquema de red, puertos y decisiones de diseño: [`docs/red.md`](docs/red.md).
 
@@ -22,6 +23,26 @@ n8n revisa AdGuard Home y el panel cada 5 minutos y me avisa al iPhone (con [ntf
 - AdGuard o el panel dejan de responder, o la protección se desactiva.
 
 Cada noche a las 22:00 manda un resumen con las consultas, los bloqueos y las amenazas del día. Detalles y flujos: [`docs/alertas.md`](docs/alertas.md) y [`services/n8n/workflows`](services/n8n/workflows).
+
+## Monitorización con Zabbix
+
+Zabbix 7.0 LTS en Docker Compose, con cada pieza en su propio contenedor:
+
+| Contenedor | Imagen | Para qué |
+|---|---|---|
+| zabbix-db | `postgres:16-alpine` | Base de datos: configuración e histórico (volumen persistente) |
+| zabbix-server | `zabbix/zabbix-server-pgsql:alpine-7.0-latest` | Recoge los datos y evalúa los triggers |
+| zabbix-web | `zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest` | Frontend web (puerto 8089) |
+| zabbix-agent | `zabbix/zabbix-agent2:alpine-7.0-latest` | Agent 2 en el NAS, con el plugin de Docker |
+
+Qué vigila:
+
+- **Plantillas** "Linux by Zabbix agent" y "Docker by Zabbix agent 2": CPU, RAM, disco, red y cada contenedor, con descubrimiento automático.
+- **Trigger propio de disco** en `/volume1` con histéresis: salta al pasar del 85 % y no se da por resuelto hasta bajar del 80 %, para que no esté avisando y desavisando.
+- **Comprobaciones web** de AdGuard Home y del panel "Red de casa".
+- **Avisos al móvil** con un media type webhook hacia ntfy, tanto cuando hay un problema como cuando se recupera.
+
+El agente monta el socket de Docker y `/volume1` en solo lectura, y la contraseña de fábrica del frontend se cambió en el primer acceso.
 
 ## Filtrado DNS
 
@@ -79,8 +100,10 @@ docker compose pull && docker compose up -d
 - [ ] Volver a levantar Umami (analítica web), Listmonk (newsletters) y Cloudflare Tunnel (publicar servicios con HTTPS)
 - [ ] Copias de seguridad automáticas de los volúmenes
 - [x] Avisos con n8n cuando un servicio se cae
-- [ ] Aviso cuando el disco del NAS pase del 85 %
+- [x] Aviso cuando el disco del NAS pase del 85 % (Zabbix)
+- [x] Monitorización del NAS y los contenedores con Zabbix
 - [ ] Publicar el código del panel en este repositorio
+- [ ] Zabbix Agent 2 en el PC con Windows como segundo host
 
 ---
 
